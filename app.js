@@ -43,6 +43,90 @@ function drawStrip({ host, guest }) {
   }));
 }
 
+/* ---------- filters ---------- */
+
+// Each look is a list of steps, applied in order. Add, remove or tweak looks here.
+const FILTERS = {
+  color: { name: 'Color', steps: [] },
+  bw: { name: 'B&W', steps: [['grayscale', 1], ['contrast', 1.15]] },
+  noir: { name: 'Noir', steps: [['grayscale', 1], ['brightness', 0.9], ['contrast', 1.65]] },
+  soft: { name: 'Soft', steps: [['grayscale', 1], ['contrast', 0.8], ['brightness', 1.18]] },
+  sepia: { name: 'Sepia', steps: [['sepia', 0.85], ['contrast', 1.08]] },
+  film: { name: 'Film', steps: [['sepia', 0.3], ['saturate', 1.4], ['contrast', 1.08]] },
+  faded: { name: 'Faded', steps: [['saturate', 0.6], ['contrast', 0.78], ['brightness', 1.15]] },
+  pop: { name: 'Pop', steps: [['saturate', 1.8], ['contrast', 1.2]] },
+};
+
+// The same maths browsers use for CSS filters. Done by hand because Safari
+// can't apply CSS filters to a canvas.
+const saturation = (s) => [
+  0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s,
+  0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s,
+  0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s,
+];
+const MATRIX = {
+  saturate: saturation,
+  grayscale: (v) => saturation(1 - v),
+  sepia: (v) => {
+    const s = 1 - v;
+    return [
+      0.393 + 0.607 * s, 0.769 - 0.769 * s, 0.189 - 0.189 * s,
+      0.349 - 0.349 * s, 0.686 + 0.314 * s, 0.168 - 0.168 * s,
+      0.272 - 0.272 * s, 0.534 - 0.534 * s, 0.131 + 0.869 * s,
+    ];
+  },
+};
+
+// Applies a look, plus a little film grain, to one area of a canvas.
+function applyFilter(ctx, key, x, y, w, h) {
+  const { steps } = FILTERS[key];
+  if (!steps.length) return;
+  const data = ctx.getImageData(x, y, w, h), d = data.data;
+  for (const [fn, v] of steps) {
+    const m = MATRIX[fn]?.(v);
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      if (m) {
+        d[i] = m[0] * r + m[1] * g + m[2] * b;
+        d[i + 1] = m[3] * r + m[4] * g + m[5] * b;
+        d[i + 2] = m[6] * r + m[7] * g + m[8] * b;
+      } else {
+        const shift = fn === 'contrast' ? 127.5 * (1 - v) : 0; // otherwise brightness
+        d[i] = r * v + shift;
+        d[i + 1] = g * v + shift;
+        d[i + 2] = b * v + shift;
+      }
+    }
+  }
+  for (let i = 0; i < d.length; i += 4) {
+    const grain = (Math.random() - 0.5) * 16;
+    d[i] += grain;
+    d[i + 1] += grain;
+    d[i + 2] += grain;
+  }
+  ctx.putImageData(data, x, y);
+}
+
+// Adds the row of filter buttons above the main buttons.
+function showFilters(onChoose) {
+  const row = document.createElement('div');
+  row.className = 'filters';
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', 'Filters');
+  for (const [key, { name }] of Object.entries(FILTERS)) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.dataset.filter = key;
+    b.setAttribute('aria-pressed', key === 'color');
+    b.onclick = () => {
+      [...row.children].forEach((el) => el.setAttribute('aria-pressed', el === b));
+      onChoose(key);
+    };
+    row.append(b);
+  }
+  $('actions').prepend(row);
+}
+
 /* ---------- music ---------- */
 
 let stopMusic = () => {};
@@ -109,23 +193,17 @@ async function openCamera() {
   }
 }
 
-// Crops to one half of a frame, mirrors to match the preview, turns black and white.
+// Crops to one half of a frame and mirrors to match the preview. Stays in color.
 function snap(video) {
   const W = 480, H = 540;
   const c = Object.assign(document.createElement('canvas'), { width: W, height: H });
-  const x = c.getContext('2d', { willReadFrequently: true });
+  const x = c.getContext('2d');
   const scale = Math.max(W / video.videoWidth, H / video.videoHeight);
   const w = video.videoWidth * scale, h = video.videoHeight * scale;
   x.translate(W, 0);
   x.scale(-1, 1);
   x.drawImage(video, (W - w) / 2, (H - h) / 2, w, h);
-  const img = x.getImageData(0, 0, W, H), d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const grey = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
-    d[i] = d[i + 1] = d[i + 2] = (grey - 128) * 1.15 + 128 + (Math.random() - 0.5) * 16;
-  }
-  x.putImageData(img, 0, 0);
-  return c.toDataURL('image/jpeg', 0.85);
+  return c.toDataURL('image/jpeg', 0.9);
 }
 
 // Runs all four poses. side: 0 = left (host), 1 = right (guest).
@@ -173,10 +251,10 @@ async function takePhotos(video, side) {
 
 /* ---------- finished strip ---------- */
 
-async function composeStrip(host, guest) {
+async function composeStrip(host, guest, key) {
   const FW = 960, FH = 540, PAD = 36, GAP = 22;
   const c = Object.assign(document.createElement('canvas'), { width: FW + PAD * 2, height: FH * 4 + GAP * 3 + PAD * 2 });
-  const x = c.getContext('2d');
+  const x = c.getContext('2d', { willReadFrequently: true });
   x.fillStyle = '#fff';
   x.fillRect(0, 0, c.width, c.height);
   for (let i = 0; i < 4; i++) {
@@ -186,6 +264,7 @@ async function composeStrip(host, guest) {
       await img.decode();
       x.drawImage(img, PAD + k * FW / 2, y, FW / 2, FH);
     }
+    applyFilter(x, key, PAD, y, FW, FH); // before the heart, so it stays red
   }
   const size = 76 / 24;
   x.translate(c.width / 2 - 38, PAD + FH / 2 - 38);
@@ -198,16 +277,18 @@ async function composeStrip(host, guest) {
 async function printStrip(host, guest) {
   show({ title: 'Printing\nyour strip' });
   drawStrip({ host, guest });
-  const composed = composeStrip(host, guest);
+  const looks = {}; // finished strips by filter, so switching back is instant
+  const strip = (key) => (looks[key] ||= composeStrip(host, guest, key));
+  strip('color');
   $('strip').classList.add('developing');
   await sleep(1800);
-  $('print').src = await composed;
+  $('print').src = await strip('color');
   $('strip').hidden = true;
   $('printer').hidden = false;
   await sleep(4200);
   show({
     title: 'Your strip\nis ready',
-    body: 'Two places, one strip. Save it before the link expires.',
+    body: 'Pick a filter, then save it before the link expires.',
     actions: [
       ['Save the strip', () => {
         const a = document.createElement('a');
@@ -217,6 +298,12 @@ async function printStrip(host, guest) {
       }],
       ['Start a new one', () => { history.pushState(null, '', HOME); hostStart(); }],
     ],
+  });
+  let chosen;
+  showFilters(async (key) => {
+    chosen = key;
+    const src = await strip(key);
+    if (chosen === key) $('print').src = src;
   });
 }
 
@@ -285,7 +372,7 @@ async function hostSave(photos) {
   try {
     const id = await db('create_booth', { p_photos: photos });
     mine.add(id);
-    history.pushState(null, '', HOME + '?b=' + id);
+    history.pushState(null, '', `${HOME}?b=${id}`);
     hostReady(id, photos);
   } catch (e) {
     show({
@@ -344,18 +431,20 @@ function guestStart(id, host) {
   show({
     title: 'Your half\nis waiting',
     body: 'Your friend already posed. Match them, 4 photos, one after another.',
-    actions: [['Start', async (button) => {
-      button.disabled = true;
-      let video;
-      try { video = await openCamera(); } catch (e) {
-        button.disabled = false;
-        $('body').textContent = e.message;
-        return;
-      }
-      show({ title: 'Your half\nis waiting', song: true });
-      guestSave(id, host, await takePhotos(video, 1));
-    }]],
+    actions: [['Start', (button) => guestShoot(id, host, button)]],
   });
+}
+
+async function guestShoot(id, host, button) {
+  button.disabled = true;
+  let video;
+  try { video = await openCamera(); } catch (e) {
+    button.disabled = false;
+    $('body').textContent = e.message;
+    return;
+  }
+  show({ title: 'Your half\nis waiting', song: true });
+  guestSave(id, host, await takePhotos(video, 1));
 }
 
 async function guestSave(id, host, photos) {
