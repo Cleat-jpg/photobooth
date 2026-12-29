@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>other half</title>
+<meta name="description" content="A photobooth for two people in two places.">
+<link rel="icon" href="star.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="stage">
+  <section class="side" aria-live="polite">
+    <p class="name" id="name"></p>
+    <img class="star" src="star.svg" alt="">
+    <h1 id="title"></h1>
+    <p class="body" id="body"></p>
+    <div class="actions" id="actions"></div>
+    <p class="link" id="link"></p>
+  </section>
+
+  <section class="center">
+    <div class="strip" id="strip"></div>
+    <div class="printer" id="printer" hidden>
+      <div class="rail left"></div><div class="rail right"></div>
+      <div class="chute"><img id="print" alt="Your finished photo strip"></div>
+      <div class="head"><span id="printerName"></span><i></i></div>
+      <div class="tray"></div>
+    </div>
+  </section>
+
+  <section class="song" id="song">
+    <p id="line"></p>
+    <div class="bars" id="bars"><i></i><i></i><i></i><i></i></div>
+  </section>
+</main>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
