@@ -55,6 +55,10 @@ button.main:hover { background: #38342f; }
 button:not(.main):hover { color: var(--ink); }
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.filters { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.filters button { min-height: 40px; padding: 0 14px; border-radius: 99px; box-shadow: inset 0 0 0 1px #15141333; }
+.filters button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.filters button[aria-pressed="true"]:hover { color: var(--paper); }
 .link { margin-top: 14px; font-size: 12px; line-height: 1.4; color: var(--soft); overflow-wrap: anywhere; user-select: all; }
 
 /* photo strip */
@@ -79,7 +83,7 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .half { position: relative; overflow: hidden; }
 .half + .half { box-shadow: -1px 0 #ffffff12; }
 .half img, .half video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.half video { transform: scaleX(-1); filter: grayscale(1) contrast(1.12); }
+.half video { transform: scaleX(-1); }
 .half.guide::after {
   content: attr(data-name);
   position: absolute;
